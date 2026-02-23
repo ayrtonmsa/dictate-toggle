@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo 'Usage: dictate-toggle-set-shortcut "<Ctrl><Alt>d"'
+  exit 1
+fi
+
+SHORTCUT="$1"
+CONFIG_DIR="$HOME/.config/dictate-toggle"
+CONFIG_FILE="$CONFIG_DIR/config.env"
+SETUP="$HOME/.local/share/dictate-toggle/setup-shortcut.sh"
+
+mkdir -p "$CONFIG_DIR"
+cat > "$CONFIG_FILE" <<EOF
+SHORTCUT="$SHORTCUT"
+EOF
+
+if [[ ! -x "$SETUP" ]]; then
+  echo "Error: setup-shortcut.sh not found at: $SETUP"
+  echo "Re-run install.sh or ensure installer copies setup-shortcut.sh there."
+  exit 1
+fi
+
+"$SETUP"
+
+echo "Shortcut updated to: $SHORTCUT"
+echo "If it doesn't trigger, open your system shortcut settings and confirm it appears as 'Dictate Toggle'."

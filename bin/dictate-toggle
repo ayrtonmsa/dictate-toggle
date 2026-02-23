@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LANGUAGE="${LANGUAGE:-en}"
+MODEL="${MODEL:-base.en}"          # fast: base.en | better: small.en
+TMP_DIR="${TMP_DIR:-/tmp}"
+WAV_FILE="${TMP_DIR}/dictation.wav"
+PID_FILE="${TMP_DIR}/dictation.pid"
+
+# If using venv option, set this:
+VENV_PY="$HOME/.local/share/dictate-toggle/venv/bin/python"
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+notify() { has notify-send && notify-send "Dictation" "$1" || true; }
+
+copy_to_clipboard() {
+  local text="$1"
+
+  # Detect session type first
+  local sess="${XDG_SESSION_TYPE:-}"
+
+  if [[ "$sess" == "wayland" ]]; then
+    if has wl-copy; then
+      printf "%s" "$text" | wl-copy
+      return 0
+    fi
+  fi
+
+  # X11 (or fallback)
+  if has xclip; then
+    printf "%s" "$text" | xclip -selection clipboard
+    return 0
+  fi
+  if has xsel; then
+    printf "%s" "$text" | xsel --clipboard --input
+    return 0
+  fi
+
+  echo "No clipboard tool found. Install xclip (X11) or wl-clipboard (Wayland)." >&2
+  return 1
+}
+
+
+record_start() {
+  rm -f "$WAV_FILE"
+  if has pw-record; then
+    pw-record "$WAV_FILE" >/dev/null 2>&1 & echo $! > "$PID_FILE"
+    notify "Recording… (press shortcut again to stop)"
+    exit 0
+  fi
+  if has arecord; then
+    arecord -f S16_LE -r 16000 -c 1 "$WAV_FILE" >/dev/null 2>&1 & echo $! > "$PID_FILE"
+    notify "Recording… (press shortcut again to stop)"
+    exit 0
+  fi
+  echo "No recorder found. Install pipewire (pw-record) or alsa-utils (arecord)." >&2
+  exit 1
+}
+
+record_stop() {
+  local pid
+  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  rm -f "$PID_FILE"
+  if [[ -n "${pid:-}" ]] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    sleep 0.2
+  fi
+  [[ -s "$WAV_FILE" ]] || { notify "No audio captured."; exit 1; }
+}
+
+transcribe_with_faster_whisper_python() {
+  "$VENV_PY" - <<'PY'
+import os
+from faster_whisper import WhisperModel
+
+wav = os.environ["WAV_FILE"]
+model_name = os.environ["MODEL"]
+language = os.environ["LANGUAGE"]
+
+m = WhisperModel(model_name, device="cpu", compute_type="int8")
+segments, _ = m.transcribe(
+    wav,
+    language=language,
+    vad_filter=True,
+    vad_parameters=dict(min_silence_duration_ms=250),
+)
+text = " ".join(s.text.strip() for s in segments).strip()
+print(text)
+PY
+}
+
+transcribe_with_faster_whisper_cli() {
+  # pipx provides `faster-whisper` command
+  # Output style varies by version; we’ll extract the final text lines.
+  faster-whisper "$WAV_FILE" --language "$LANGUAGE" --model "$MODEL" 2>/dev/null \
+    | sed -n 's/^\[[0-9:. -]\+\] //p' | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//'
+}
+
+# Toggle behavior
+if [[ -f "$PID_FILE" ]]; then
+  notify "Stopping… transcribing…"
+  record_stop
+
+  export WAV_FILE MODEL LANGUAGE
+
+  text=""
+
+  # Prefer venv python import route if available
+  if [[ -x "$VENV_PY" ]] && "$VENV_PY" -c "import faster_whisper" >/dev/null 2>&1; then
+    text="$(transcribe_with_faster_whisper_python || true)"
+  elif has faster-whisper; then
+    text="$(transcribe_with_faster_whisper_cli || true)"
+  else
+    notify "faster-whisper not found. Install via pipx or venv."
+    exit 1
+  fi
+
+  text="$(echo "${text:-}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  [[ -n "${text// }" ]] || { notify "Transcription produced no text."; exit 1; }
+
+  copy_to_clipboard "$text"
+  notify "Copied ✅  (Ctrl+V to paste)"
+  echo "$text"
+else
+  record_start
+fi
