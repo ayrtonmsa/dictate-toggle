@@ -24,3 +24,6 @@ If you like settings: change it in GNOME/KDE shortcut settings
 
 If you like terminal: 
 dictate-toggle-set-shortcut "<Ctrl><Alt>h"
+
+
+send me a message: https://www.linkedin.com/in/ayrton-maradona/
