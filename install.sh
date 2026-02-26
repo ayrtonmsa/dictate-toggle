@@ -50,12 +50,14 @@ cp -r "$SRC_DIR/app" "$INSTALL_DIR/" 2>/dev/null || true
 
 chmod +x "$INSTALL_DIR/bin/dictate-toggle"
 chmod +x "$INSTALL_DIR/bin/dictate-toggle-set-shortcut"
+chmod +x "$INSTALL_DIR/bin/dictate-toggle-set-language-model"
 chmod +x "$INSTALL_DIR/setup-shortcut.sh"
 
 echo "Creating launchers..."
 
 ln -sf "$INSTALL_DIR/bin/dictate-toggle" "$BIN_DIR/dictate-toggle"
 ln -sf "$INSTALL_DIR/bin/dictate-toggle-set-shortcut" "$BIN_DIR/dictate-toggle-set-shortcut"
+ln -sf "$INSTALL_DIR/bin/dictate-toggle-set-language-model" "$BIN_DIR/dictate-toggle-set-language-model"
 
 echo "Creating desktop entry..."
 
@@ -85,4 +87,7 @@ echo "or"
 echo ""
 echo "2) Change shortcut:"
 echo '   dictate-toggle-set-shortcut "<Ctrl><Alt>d"'
+echo ""
+echo "3) Set language/model:"
+echo '   dictate-toggle-set-language-model "pt-BR" "small"'
 echo ""

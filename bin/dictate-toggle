@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LANGUAGE="${LANGUAGE:-en}"
-MODEL="${MODEL:-base.en}"          # fast: base.en | better: small.en
+CONFIG_FILE="$HOME/.config/dictate-toggle/config.env"
+
+LANGUAGE_DEFAULT="en"
+MODEL_DEFAULT="base.en"
+
+LANGUAGE="${LANGUAGE:-}"
+MODEL="${MODEL:-}"
 TMP_DIR="${TMP_DIR:-/tmp}"
 WAV_FILE="${TMP_DIR}/dictation.wav"
 PID_FILE="${TMP_DIR}/dictation.pid"
@@ -13,6 +18,153 @@ VENV_PY="$HOME/.local/share/dictate-toggle/venv/bin/python"
 has() { command -v "$1" >/dev/null 2>&1; }
 
 notify() { has notify-send && notify-send "Dictation" "$1" || true; }
+
+usage() {
+  cat <<'EOF'
+Usage:
+  dictate-toggle [--language en|pt-BR] [--model MODEL] [--list-models]
+
+Options:
+  --language     One-off language override (en or pt-BR)
+  --model        One-off model override (for example: base.en, small.en, base, small, medium, large-v3)
+  --list-models  Print available faster-whisper models and exit
+  -h, --help     Show this help
+
+Persistent config file:
+  ~/.config/dictate-toggle/config.env
+EOF
+}
+
+normalize_language() {
+  local raw="$1"
+  local lowered
+  lowered="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
+
+  case "$lowered" in
+    en|en-us|en_us|en-gb|en_gb)
+      echo "en"
+      ;;
+    pt|pt-br|pt_br)
+      echo "pt"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+known_models() {
+  cat <<'EOF'
+tiny
+tiny.en
+base
+base.en
+small
+small.en
+medium
+medium.en
+large-v1
+large-v2
+large-v3
+large
+distil-large-v2
+distil-large-v3
+EOF
+}
+
+installed_models() {
+  if [[ -x "$VENV_PY" ]] && "$VENV_PY" -c "import faster_whisper" >/dev/null 2>&1; then
+    "$VENV_PY" - <<'PY'
+from faster_whisper.utils import available_models
+
+for model_name in available_models():
+    print(model_name)
+PY
+  elif has python3 && python3 -c "import faster_whisper" >/dev/null 2>&1; then
+    python3 - <<'PY'
+from faster_whisper.utils import available_models
+
+for model_name in available_models():
+    print(model_name)
+PY
+  fi
+}
+
+print_model_list() {
+  {
+    installed_models
+    known_models
+  } | awk 'NF' | sort -u
+}
+
+validate_model() {
+  local model="$1"
+  [[ -n "${model// }" ]] || return 1
+
+  if print_model_list | grep -Fxq "$model"; then
+    return 0
+  fi
+
+  # Allow advanced use cases (local path / custom repo id) while keeping guidance explicit.
+  if [[ "$model" == */* || "$model" == ./* || "$model" == ../* ]]; then
+    return 0
+  fi
+
+  return 1
+}
+
+if [[ -f "$CONFIG_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+
+LANGUAGE="${LANGUAGE:-$LANGUAGE_DEFAULT}"
+MODEL="${MODEL:-$MODEL_DEFAULT}"
+
+LIST_MODELS=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --language)
+      [[ $# -ge 2 ]] || { echo "Missing value for --language" >&2; exit 1; }
+      LANGUAGE="$2"
+      shift 2
+      ;;
+    --model)
+      [[ $# -ge 2 ]] || { echo "Missing value for --model" >&2; exit 1; }
+      MODEL="$2"
+      shift 2
+      ;;
+    --list-models)
+      LIST_MODELS=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$LIST_MODELS" -eq 1 ]]; then
+  print_model_list
+  exit 0
+fi
+
+if ! LANGUAGE="$(normalize_language "$LANGUAGE")"; then
+  echo "Unsupported language: $LANGUAGE. Use: en or pt-BR." >&2
+  exit 1
+fi
+
+if ! validate_model "$MODEL"; then
+  echo "Unsupported model: $MODEL" >&2
+  echo "Run: dictate-toggle --list-models" >&2
+  exit 1
+fi
 
 copy_to_clipboard() {
   local text="$1"

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  echo 'Usage: dictate-toggle-set-language-model "<en|pt-BR>" "<model>"'
+  echo 'Example: dictate-toggle-set-language-model "pt-BR" "small"'
+  exit 1
+fi
+
+LANG_INPUT="$1"
+MODEL_INPUT="$2"
+CONFIG_DIR="$HOME/.config/dictate-toggle"
+CONFIG_FILE="$CONFIG_DIR/config.env"
+
+normalize_language() {
+  local raw="$1"
+  local lowered
+  lowered="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
+
+  case "$lowered" in
+    en|en-us|en_us|en-gb|en_gb)
+      echo "en"
+      ;;
+    pt|pt-br|pt_br)
+      echo "pt-BR"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+if ! LANGUAGE_NORMALIZED="$(normalize_language "$LANG_INPUT")"; then
+  echo "Unsupported language: $LANG_INPUT. Use en or pt-BR."
+  exit 1
+fi
+
+VENV_PY="$HOME/.local/share/dictate-toggle/venv/bin/python"
+
+known_models() {
+  cat <<'EOF'
+tiny
+tiny.en
+base
+base.en
+small
+small.en
+medium
+medium.en
+large-v1
+large-v2
+large-v3
+large
+distil-large-v2
+distil-large-v3
+EOF
+}
+
+installed_models() {
+  if [[ -x "$VENV_PY" ]] && "$VENV_PY" -c "import faster_whisper" >/dev/null 2>&1; then
+    "$VENV_PY" - <<'PY'
+from faster_whisper.utils import available_models
+
+for model_name in available_models():
+    print(model_name)
+PY
+  elif command -v python3 >/dev/null 2>&1 && python3 -c "import faster_whisper" >/dev/null 2>&1; then
+    python3 - <<'PY'
+from faster_whisper.utils import available_models
+
+for model_name in available_models():
+    print(model_name)
+PY
+  fi
+}
+
+if [[ -z "${MODEL_INPUT// }" ]]; then
+  echo "Model cannot be empty."
+  exit 1
+fi
+
+if ! {
+  installed_models
+  known_models
+} | awk 'NF' | sort -u | grep -Fxq "$MODEL_INPUT"; then
+  if [[ "$MODEL_INPUT" != */* && "$MODEL_INPUT" != ./* && "$MODEL_INPUT" != ../* ]]; then
+    echo "Unsupported model: $MODEL_INPUT"
+    echo "Known models:"
+    {
+      installed_models
+      known_models
+    } | awk 'NF' | sort -u | sed 's/^/  - /'
+    exit 1
+  fi
+fi
+
+mkdir -p "$CONFIG_DIR"
+
+SHORTCUT=""
+if [[ -f "$CONFIG_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+
+cat > "$CONFIG_FILE" <<EOF
+SHORTCUT="${SHORTCUT:-<Ctrl><Alt>space}"
+LANGUAGE="$LANGUAGE_NORMALIZED"
+MODEL="$MODEL_INPUT"
+EOF
+
+echo "Saved language/model:"
+echo "  LANGUAGE=$LANGUAGE_NORMALIZED"
+echo "  MODEL=$MODEL_INPUT"

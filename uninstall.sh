@@ -13,6 +13,7 @@ remove_files() {
   rm -rf "$INSTALL_DIR"
   rm -f "$BIN_DIR/dictate-toggle"
   rm -f "$BIN_DIR/dictate-toggle-set-shortcut"
+  rm -f "$BIN_DIR/dictate-toggle-set-language-model"
   rm -f "$DESKTOP_FILE"
   rm -rf "$CONFIG_DIR"
 }
