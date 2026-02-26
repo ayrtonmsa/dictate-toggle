@@ -3,7 +3,12 @@ set -e
 
 CONFIG="$HOME/.config/dictate-toggle/config.env"
 SHORTCUT_DEFAULT="<Ctrl><Alt>space"
+SHORTCUT_PT_TO_EN_DEFAULT="<Ctrl><Alt>e"
+SHORTCUT_EN_TO_PT_DEFAULT="<Ctrl><Alt>p"
+
 SHORTCUT="$SHORTCUT_DEFAULT"
+SHORTCUT_PT_TO_EN="$SHORTCUT_PT_TO_EN_DEFAULT"
+SHORTCUT_EN_TO_PT="$SHORTCUT_EN_TO_PT_DEFAULT"
 
 if [[ -f "$CONFIG" ]]; then
   # shellcheck disable=SC1090
@@ -12,64 +17,76 @@ fi
 
 COMMAND="$HOME/.local/bin/dictate-toggle"
 
-echo "Setting up keyboard shortcut..."
+echo "Setting up keyboard shortcuts..."
 
-# Detect desktop environment
-if [[ "$XDG_CURRENT_DESKTOP" == *GNOME* ]]; then
+if [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]] || [[ "${XDG_CURRENT_DESKTOP:-}" == *Ubuntu* ]]; then
+  echo "Detected GNOME"
 
-    echo "Detected GNOME"
+  SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
+  BASE="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
+  KEY_DICTATE="$BASE/dictate-toggle/"
+  KEY_PT_TO_EN="$BASE/dictate-toggle-pt-en/"
+  KEY_EN_TO_PT="$BASE/dictate-toggle-en-pt/"
 
-    SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
-BASE="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
-KEY="$BASE/dictate-toggle/"
+  EXISTING="$(gsettings get "$SCHEMA" custom-keybindings)"
 
-EXISTING=$(gsettings get $SCHEMA custom-keybindings)
-
-NEW=$(python3 - <<EOF
+  NEW="$(python3 - <<EOF
 import ast
+
 existing = """$EXISTING""".strip()
 if existing.startswith("@as "):
     existing = existing[4:]
 try:
     lst = ast.literal_eval(existing)
-except:
+except Exception:
     lst = []
-key = "$KEY"
-if key not in lst:
-    lst.append(key)
+
+for key in (
+    "$KEY_DICTATE",
+    "$KEY_PT_TO_EN",
+    "$KEY_EN_TO_PT",
+):
+    if key not in lst:
+        lst.append(key)
+
 print(str(lst).replace('"', "'"))
 EOF
-)
+)"
 
-gsettings set $SCHEMA custom-keybindings "$NEW"
+  gsettings set "$SCHEMA" custom-keybindings "$NEW"
 
-gsettings set $SCHEMA.custom-keybinding:$KEY name "Dictate Toggle"
-gsettings set $SCHEMA.custom-keybinding:$KEY command "$HOME/.local/bin/dictate-toggle"
-gsettings set $SCHEMA.custom-keybinding:$KEY binding "$SHORTCUT"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_DICTATE" name "Dictate Toggle"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_DICTATE" command "$COMMAND --action dictate"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_DICTATE" binding "${SHORTCUT:-$SHORTCUT_DEFAULT}"
 
-    echo "Shortcut set: Ctrl + Alt + Space"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_PT_TO_EN" name "Dictate PT->EN"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_PT_TO_EN" command "$COMMAND --action pt-to-en"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_PT_TO_EN" binding "${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}"
 
-elif [[ "$XDG_CURRENT_DESKTOP" == *KDE* ]]; then
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_EN_TO_PT" name "Dictate EN->PT"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_EN_TO_PT" command "$COMMAND --action en-to-pt"
+  gsettings set "$SCHEMA.custom-keybinding:$KEY_EN_TO_PT" binding "${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}"
 
-    echo "Detected KDE Plasma"
+  echo "Shortcuts configured."
+elif [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+  echo "Detected KDE Plasma"
 
-    CONFIG="$HOME/.config/kglobalshortcutsrc"
+  KDE_CONFIG="$HOME/.config/kglobalshortcutsrc"
 
-    kwriteconfig5 --file "$CONFIG" \
-        --group "dictate-toggle" \
-        --key "_k_friendly_name" "Dictate Toggle"
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle" --key "_k_friendly_name" "Dictate Toggle"
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle" --key "dictate-toggle" "${SHORTCUT:-$SHORTCUT_DEFAULT},${SHORTCUT:-$SHORTCUT_DEFAULT},Dictate Toggle"
 
-    kwriteconfig5 --file "$CONFIG" \
-        --group "dictate-toggle" \
-        --key "dictate-toggle" \
-        "$SHORTCUT,$SHORTCUT,Dictate Toggle"
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle-pt-en" --key "_k_friendly_name" "Dictate PT->EN"
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle-pt-en" --key "dictate-toggle-pt-en" "${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT},${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT},Dictate PT->EN"
 
-    echo "Shortcut configured. Logout/login required."
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle-en-pt" --key "_k_friendly_name" "Dictate EN->PT"
+  kwriteconfig5 --file "$KDE_CONFIG" --group "dictate-toggle-en-pt" --key "dictate-toggle-en-pt" "${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT},${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT},Dictate EN->PT"
 
+  echo "Shortcut configured. Logout/login may be required."
 else
-
-    echo "Unknown desktop environment."
-    echo "Please manually bind shortcut to:"
-    echo "$COMMAND"
-
+  echo "Unknown desktop environment."
+  echo "Please manually bind commands:"
+  echo "  $COMMAND --action dictate"
+  echo "  $COMMAND --action pt-to-en"
+  echo "  $COMMAND --action en-to-pt"
 fi

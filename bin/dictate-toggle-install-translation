@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FROM_LANG="${1:-en}"
+TO_LANG="${2:-pt}"
+
+VENV_PY="$HOME/.local/share/dictate-toggle/venv/bin/python"
+
+if [[ -x "$VENV_PY" ]]; then
+  PY_CMD=("$VENV_PY")
+elif command -v python3 >/dev/null 2>&1; then
+  PY_CMD=("python3")
+else
+  echo "python3 not found."
+  exit 1
+fi
+
+"${PY_CMD[@]}" - <<'PY' "$FROM_LANG" "$TO_LANG"
+import sys
+import argostranslate.package
+
+from_code = sys.argv[1]
+to_code = sys.argv[2]
+
+packages = argostranslate.package.get_available_packages()
+match = next((p for p in packages if p.from_code == from_code and p.to_code == to_code), None)
+
+if match is None:
+    raise SystemExit(f"No Argos package found for {from_code}->{to_code}.")
+
+download_path = match.download()
+argostranslate.package.install_from_path(download_path)
+print(f"Installed Argos package: {from_code}->{to_code}")
+PY
+

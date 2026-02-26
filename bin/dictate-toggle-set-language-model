@@ -97,6 +97,8 @@ fi
 mkdir -p "$CONFIG_DIR"
 
 SHORTCUT=""
+SHORTCUT_PT_TO_EN=""
+SHORTCUT_EN_TO_PT=""
 if [[ -f "$CONFIG_FILE" ]]; then
   # shellcheck disable=SC1090
   source "$CONFIG_FILE"
@@ -104,6 +106,8 @@ fi
 
 cat > "$CONFIG_FILE" <<EOF
 SHORTCUT="${SHORTCUT:-<Ctrl><Alt>space}"
+SHORTCUT_PT_TO_EN="${SHORTCUT_PT_TO_EN:-<Ctrl><Alt>e}"
+SHORTCUT_EN_TO_PT="${SHORTCUT_EN_TO_PT:-<Ctrl><Alt>p}"
 LANGUAGE="$LANGUAGE_NORMALIZED"
 MODEL="$MODEL_INPUT"
 EOF

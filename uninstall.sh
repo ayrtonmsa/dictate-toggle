@@ -14,6 +14,7 @@ remove_files() {
   rm -f "$BIN_DIR/dictate-toggle"
   rm -f "$BIN_DIR/dictate-toggle-set-shortcut"
   rm -f "$BIN_DIR/dictate-toggle-set-language-model"
+  rm -f "$BIN_DIR/dictate-toggle-install-translation"
   rm -f "$DESKTOP_FILE"
   rm -rf "$CONFIG_DIR"
 }
@@ -32,7 +33,9 @@ remove_gnome_shortcut() {
 
   SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
   BASE="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
-  KEY="$BASE/dictate-toggle/"
+  KEY_DICTATE="$BASE/dictate-toggle/"
+  KEY_PT_TO_EN="$BASE/dictate-toggle-pt-en/"
+  KEY_EN_TO_PT="$BASE/dictate-toggle-en-pt/"
 
   EXISTING="$(gsettings get "$SCHEMA" custom-keybindings 2>/dev/null || true)"
   [[ -n "${EXISTING:-}" ]] || return 0
@@ -46,8 +49,12 @@ try:
     lst = ast.literal_eval(existing)
 except Exception:
     lst = []
-key = "$KEY"
-lst = [x for x in lst if x != key]
+keys = {
+    "$KEY_DICTATE",
+    "$KEY_PT_TO_EN",
+    "$KEY_EN_TO_PT",
+}
+lst = [x for x in lst if x not in keys]
 print(str(lst).replace('"', "'"))
 EOF
 )"
@@ -55,7 +62,9 @@ EOF
   gsettings set "$SCHEMA" custom-keybindings "$NEW" || true
 
   # Clean the individual custom-keybinding keys too (harmless if missing)
-  gsettings reset-recursively "$SCHEMA.custom-keybinding:$KEY" 2>/dev/null || true
+  gsettings reset-recursively "$SCHEMA.custom-keybinding:$KEY_DICTATE" 2>/dev/null || true
+  gsettings reset-recursively "$SCHEMA.custom-keybinding:$KEY_PT_TO_EN" 2>/dev/null || true
+  gsettings reset-recursively "$SCHEMA.custom-keybinding:$KEY_EN_TO_PT" 2>/dev/null || true
 }
 
 remove_kde_shortcut() {
@@ -72,6 +81,10 @@ remove_kde_shortcut() {
     # There isn't a perfect "remove group" command; we can blank relevant keys.
     kwriteconfig5 --file "$CONFIG" --group "$APP_NAME" --key "_k_friendly_name" ""
     kwriteconfig5 --file "$CONFIG" --group "$APP_NAME" --key "$APP_NAME" ""
+    kwriteconfig5 --file "$CONFIG" --group "${APP_NAME}-pt-en" --key "_k_friendly_name" ""
+    kwriteconfig5 --file "$CONFIG" --group "${APP_NAME}-pt-en" --key "${APP_NAME}-pt-en" ""
+    kwriteconfig5 --file "$CONFIG" --group "${APP_NAME}-en-pt" --key "_k_friendly_name" ""
+    kwriteconfig5 --file "$CONFIG" --group "${APP_NAME}-en-pt" --key "${APP_NAME}-en-pt" ""
   fi
 
   echo "Note: KDE may require logout/login to fully refresh shortcuts."

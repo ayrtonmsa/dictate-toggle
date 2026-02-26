@@ -19,6 +19,7 @@ echo "Creating Python environment..."
 python3 -m venv ~/.local/share/dictate-toggle/venv
 
 ~/.local/share/dictate-toggle/venv/bin/pip install \
-    faster-whisper
+    faster-whisper \
+    argostranslate
 
 echo "Dependencies installed."

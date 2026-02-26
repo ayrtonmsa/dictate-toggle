@@ -1,20 +1,81 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-  echo 'Usage: dictate-toggle-set-shortcut "<Ctrl><Alt>d"'
-  exit 1
-fi
-
-SHORTCUT="$1"
 CONFIG_DIR="$HOME/.config/dictate-toggle"
 CONFIG_FILE="$CONFIG_DIR/config.env"
 SETUP="$HOME/.local/share/dictate-toggle/setup-shortcut.sh"
 
-mkdir -p "$CONFIG_DIR"
-cat > "$CONFIG_FILE" <<EOF
-SHORTCUT="$SHORTCUT"
+SHORTCUT_DEFAULT="<Ctrl><Alt>space"
+SHORTCUT_PT_TO_EN_DEFAULT="<Ctrl><Alt>e"
+SHORTCUT_EN_TO_PT_DEFAULT="<Ctrl><Alt>p"
+
+SHORTCUT="$SHORTCUT_DEFAULT"
+SHORTCUT_PT_TO_EN="$SHORTCUT_PT_TO_EN_DEFAULT"
+SHORTCUT_EN_TO_PT="$SHORTCUT_EN_TO_PT_DEFAULT"
+LANGUAGE=""
+MODEL=""
+
+if [[ -f "$CONFIG_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+
+usage() {
+  cat <<'EOF'
+Usage:
+  dictate-toggle-set-shortcut "<shortcut>"                       # Backward-compatible: updates dictation shortcut
+  dictate-toggle-set-shortcut --dictate "<shortcut>"
+  dictate-toggle-set-shortcut --pt-to-en "<shortcut>"
+  dictate-toggle-set-shortcut --en-to-pt "<shortcut>"
+  dictate-toggle-set-shortcut --all "<dictate>" "<pt-to-en>" "<en-to-pt>"
 EOF
+}
+
+write_config() {
+  mkdir -p "$CONFIG_DIR"
+
+  cat > "$CONFIG_FILE" <<EOF
+SHORTCUT="${SHORTCUT:-$SHORTCUT_DEFAULT}"
+SHORTCUT_PT_TO_EN="${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}"
+SHORTCUT_EN_TO_PT="${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}"
+LANGUAGE="${LANGUAGE:-en}"
+MODEL="${MODEL:-base.en}"
+EOF
+}
+
+if [[ $# -eq 1 ]]; then
+  SHORTCUT="$1"
+elif [[ $# -ge 2 ]]; then
+  case "$1" in
+    --dictate)
+      [[ $# -eq 2 ]] || { usage >&2; exit 1; }
+      SHORTCUT="$2"
+      ;;
+    --pt-to-en)
+      [[ $# -eq 2 ]] || { usage >&2; exit 1; }
+      SHORTCUT_PT_TO_EN="$2"
+      ;;
+    --en-to-pt)
+      [[ $# -eq 2 ]] || { usage >&2; exit 1; }
+      SHORTCUT_EN_TO_PT="$2"
+      ;;
+    --all)
+      [[ $# -eq 4 ]] || { usage >&2; exit 1; }
+      SHORTCUT="$2"
+      SHORTCUT_PT_TO_EN="$3"
+      SHORTCUT_EN_TO_PT="$4"
+      ;;
+    *)
+      usage >&2
+      exit 1
+      ;;
+  esac
+else
+  usage >&2
+  exit 1
+fi
+
+write_config
 
 if [[ ! -x "$SETUP" ]]; then
   echo "Error: setup-shortcut.sh not found at: $SETUP"
@@ -24,5 +85,7 @@ fi
 
 "$SETUP"
 
-echo "Shortcut updated to: $SHORTCUT"
-echo "If it doesn't trigger, open your system shortcut settings and confirm it appears as 'Dictate Toggle'."
+echo "Shortcuts updated:"
+echo "  dictate:  ${SHORTCUT:-$SHORTCUT_DEFAULT}"
+echo "  pt->en:   ${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}"
+echo "  en->pt:   ${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}"

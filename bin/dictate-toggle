@@ -5,14 +5,20 @@ CONFIG_FILE="$HOME/.config/dictate-toggle/config.env"
 
 LANGUAGE_DEFAULT="en"
 MODEL_DEFAULT="base.en"
+ACTION_DEFAULT="dictate"
+
+SHORTCUT_DEFAULT="<Ctrl><Alt>space"
+SHORTCUT_PT_TO_EN_DEFAULT="<Ctrl><Alt>e"
+SHORTCUT_EN_TO_PT_DEFAULT="<Ctrl><Alt>p"
 
 LANGUAGE="${LANGUAGE:-}"
 MODEL="${MODEL:-}"
+ACTION="${ACTION:-$ACTION_DEFAULT}"
 TMP_DIR="${TMP_DIR:-/tmp}"
 WAV_FILE="${TMP_DIR}/dictation.wav"
 PID_FILE="${TMP_DIR}/dictation.pid"
+ACTION_FILE="${TMP_DIR}/dictation.action"
 
-# If using venv option, set this:
 VENV_PY="$HOME/.local/share/dictate-toggle/venv/bin/python"
 
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -20,19 +26,33 @@ has() { command -v "$1" >/dev/null 2>&1; }
 notify() { has notify-send && notify-send "Dictation" "$1" || true; }
 
 usage() {
-  cat <<'EOF'
+  cat <<EOF
 Usage:
-  dictate-toggle [--language en|pt-BR] [--model MODEL] [--list-models]
+  dictate-toggle [--action dictate|pt-to-en|en-to-pt] [--language en|pt-BR] [--model MODEL] [--list-models] [--show-shortcuts]
 
 Options:
-  --language     One-off language override (en or pt-BR)
+  --action       Workflow action (default: dictate)
+  --language     One-off language override (en or pt-BR, only for action=dictate)
   --model        One-off model override (for example: base.en, small.en, base, small, medium, large-v3)
   --list-models  Print available faster-whisper models and exit
+  --show-shortcuts  Print configured shortcuts and exit
   -h, --help     Show this help
 
 Persistent config file:
   ~/.config/dictate-toggle/config.env
+
+Configured shortcuts:
+  dictate:  ${SHORTCUT:-$SHORTCUT_DEFAULT}
+  pt->en:   ${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}
+  en->pt:   ${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}
 EOF
+}
+
+show_shortcuts() {
+  echo "Configured shortcuts:"
+  echo "  dictate:  ${SHORTCUT:-$SHORTCUT_DEFAULT}"
+  echo "  pt->en:   ${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}"
+  echo "  en->pt:   ${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}"
 }
 
 normalize_language() {
@@ -46,6 +66,27 @@ normalize_language() {
       ;;
     pt|pt-br|pt_br)
       echo "pt"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+normalize_action() {
+  local raw="$1"
+  local lowered
+  lowered="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
+
+  case "$lowered" in
+    dictate)
+      echo "dictate"
+      ;;
+    pt-to-en|pt_to_en|pt2en)
+      echo "pt-to-en"
+      ;;
+    en-to-pt|en_to_pt|en2pt)
+      echo "en-to-pt"
       ;;
     *)
       return 1
@@ -105,7 +146,6 @@ validate_model() {
     return 0
   fi
 
-  # Allow advanced use cases (local path / custom repo id) while keeping guidance explicit.
   if [[ "$model" == */* || "$model" == ./* || "$model" == ../* ]]; then
     return 0
   fi
@@ -120,10 +160,19 @@ fi
 
 LANGUAGE="${LANGUAGE:-$LANGUAGE_DEFAULT}"
 MODEL="${MODEL:-$MODEL_DEFAULT}"
+SHORTCUT="${SHORTCUT:-$SHORTCUT_DEFAULT}"
+SHORTCUT_PT_TO_EN="${SHORTCUT_PT_TO_EN:-$SHORTCUT_PT_TO_EN_DEFAULT}"
+SHORTCUT_EN_TO_PT="${SHORTCUT_EN_TO_PT:-$SHORTCUT_EN_TO_PT_DEFAULT}"
 
 LIST_MODELS=0
+SHOW_SHORTCUTS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --action)
+      [[ $# -ge 2 ]] || { echo "Missing value for --action" >&2; exit 1; }
+      ACTION="$2"
+      shift 2
+      ;;
     --language)
       [[ $# -ge 2 ]] || { echo "Missing value for --language" >&2; exit 1; }
       LANGUAGE="$2"
@@ -136,6 +185,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --list-models)
       LIST_MODELS=1
+      shift
+      ;;
+    --show-shortcuts)
+      SHOW_SHORTCUTS=1
       shift
       ;;
     -h|--help)
@@ -155,6 +208,17 @@ if [[ "$LIST_MODELS" -eq 1 ]]; then
   exit 0
 fi
 
+if [[ "$SHOW_SHORTCUTS" -eq 1 ]]; then
+  show_shortcuts
+  exit 0
+fi
+
+ACTION_INPUT="$ACTION"
+if ! ACTION="$(normalize_action "$ACTION_INPUT")"; then
+  echo "Unsupported action: $ACTION_INPUT. Use: dictate, pt-to-en, en-to-pt." >&2
+  exit 1
+fi
+
 if ! LANGUAGE="$(normalize_language "$LANGUAGE")"; then
   echo "Unsupported language: $LANGUAGE. Use: en or pt-BR." >&2
   exit 1
@@ -168,22 +232,18 @@ fi
 
 copy_to_clipboard() {
   local text="$1"
-
-  # Detect session type first
   local sess="${XDG_SESSION_TYPE:-}"
 
-  if [[ "$sess" == "wayland" ]]; then
-    if has wl-copy; then
-      printf "%s" "$text" | wl-copy
-      return 0
-    fi
+  if [[ "$sess" == "wayland" ]] && has wl-copy; then
+    printf "%s" "$text" | wl-copy
+    return 0
   fi
 
-  # X11 (or fallback)
   if has xclip; then
     printf "%s" "$text" | xclip -selection clipboard
     return 0
   fi
+
   if has xsel; then
     printf "%s" "$text" | xsel --clipboard --input
     return 0
@@ -193,19 +253,23 @@ copy_to_clipboard() {
   return 1
 }
 
-
 record_start() {
+  local action_to_store="$1"
   rm -f "$WAV_FILE"
+  printf "%s" "$action_to_store" > "$ACTION_FILE"
+
   if has pw-record; then
     pw-record "$WAV_FILE" >/dev/null 2>&1 & echo $! > "$PID_FILE"
-    notify "Recording… (press shortcut again to stop)"
+    notify "Recording... (press shortcut again to stop)"
     exit 0
   fi
+
   if has arecord; then
     arecord -f S16_LE -r 16000 -c 1 "$WAV_FILE" >/dev/null 2>&1 & echo $! > "$PID_FILE"
-    notify "Recording… (press shortcut again to stop)"
+    notify "Recording... (press shortcut again to stop)"
     exit 0
   fi
+
   echo "No recorder found. Install pipewire (pw-record) or alsa-utils (arecord)." >&2
   exit 1
 }
@@ -214,11 +278,13 @@ record_stop() {
   local pid
   pid="$(cat "$PID_FILE" 2>/dev/null || true)"
   rm -f "$PID_FILE"
+
   if [[ -n "${pid:-}" ]] && kill -0 "$pid" 2>/dev/null; then
     kill "$pid" 2>/dev/null || true
     sleep 0.2
   fi
-  [[ -s "$WAV_FILE" ]] || { notify "No audio captured."; exit 1; }
+
+  [[ -s "$WAV_FILE" ]] || { rm -f "$ACTION_FILE"; notify "No audio captured."; exit 1; }
 }
 
 transcribe_with_faster_whisper_python() {
@@ -229,11 +295,13 @@ from faster_whisper import WhisperModel
 wav = os.environ["WAV_FILE"]
 model_name = os.environ["MODEL"]
 language = os.environ["LANGUAGE"]
+task = os.environ.get("WHISPER_TASK", "transcribe")
 
 m = WhisperModel(model_name, device="cpu", compute_type="int8")
 segments, _ = m.transcribe(
     wav,
     language=language,
+    task=task,
     vad_filter=True,
     vad_parameters=dict(min_silence_duration_ms=250),
 )
@@ -243,22 +311,87 @@ PY
 }
 
 transcribe_with_faster_whisper_cli() {
-  # pipx provides `faster-whisper` command
-  # Output style varies by version; we’ll extract the final text lines.
-  faster-whisper "$WAV_FILE" --language "$LANGUAGE" --model "$MODEL" 2>/dev/null \
+  local cli_args=(
+    "$WAV_FILE"
+    --language "$LANGUAGE"
+    --model "$MODEL"
+  )
+
+  if [[ "${WHISPER_TASK:-transcribe}" == "translate" ]]; then
+    cli_args+=(--task translate)
+  fi
+
+  faster-whisper "${cli_args[@]}" 2>/dev/null \
     | sed -n 's/^\[[0-9:. -]\+\] //p' | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//'
 }
 
-# Toggle behavior
-if [[ -f "$PID_FILE" ]]; then
-  notify "Stopping… transcribing…"
-  record_stop
+translate_en_to_pt() {
+  local source_text="$1"
+  local translated=""
 
-  export WAV_FILE MODEL LANGUAGE
+  export SOURCE_TEXT="$source_text"
 
-  text=""
+  if [[ -x "$VENV_PY" ]] && "$VENV_PY" -c "import argostranslate.translate" >/dev/null 2>&1; then
+    translated="$("$VENV_PY" - <<'PY' || true
+import os
+import sys
+import argostranslate.translate
 
-  # Prefer venv python import route if available
+text = os.environ.get("SOURCE_TEXT", "").strip()
+if not text:
+    print("")
+    sys.exit(0)
+
+langs = argostranslate.translate.get_installed_languages()
+en = next((l for l in langs if l.code == "en"), None)
+pt = next((l for l in langs if l.code in ("pt", "pt-BR", "pt_BR")), None)
+
+if not en or not pt:
+    sys.exit(2)
+
+translation = en.get_translation(pt)
+print(translation.translate(text))
+PY
+)"
+  elif has python3 && python3 -c "import argostranslate.translate" >/dev/null 2>&1; then
+    translated="$(python3 - <<'PY' || true
+import os
+import sys
+import argostranslate.translate
+
+text = os.environ.get("SOURCE_TEXT", "").strip()
+if not text:
+    print("")
+    sys.exit(0)
+
+langs = argostranslate.translate.get_installed_languages()
+en = next((l for l in langs if l.code == "en"), None)
+pt = next((l for l in langs if l.code in ("pt", "pt-BR", "pt_BR")), None)
+
+if not en or not pt:
+    sys.exit(2)
+
+translation = en.get_translation(pt)
+print(translation.translate(text))
+PY
+)"
+  fi
+
+  translated="$(echo "${translated:-}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  if [[ -z "${translated// }" ]]; then
+    notify "en->pt requires Argos Translate with en/pt package installed."
+    echo "Install offline translation (one-time):" >&2
+    echo "  $VENV_PY -m pip install argostranslate" >&2
+    echo "  dictate-toggle-install-translation en pt" >&2
+    exit 1
+  fi
+
+  printf "%s" "$translated"
+}
+
+perform_transcription() {
+  local text=""
+
   if [[ -x "$VENV_PY" ]] && "$VENV_PY" -c "import faster_whisper" >/dev/null 2>&1; then
     text="$(transcribe_with_faster_whisper_python || true)"
   elif has faster-whisper; then
@@ -270,10 +403,59 @@ if [[ -f "$PID_FILE" ]]; then
 
   text="$(echo "${text:-}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
   [[ -n "${text// }" ]] || { notify "Transcription produced no text."; exit 1; }
+  printf "%s" "$text"
+}
+
+select_model_for_action() {
+  local action="$1"
+  local input_model="$2"
+  local selected_model="$input_model"
+
+  if [[ "$action" == "pt-to-en" && "$input_model" == *.en ]]; then
+    selected_model="${input_model%.en}"
+    notify "pt->en requires multilingual model; using '$selected_model'."
+  fi
+
+  printf "%s" "$selected_model"
+}
+
+# Toggle behavior
+if [[ -f "$PID_FILE" ]]; then
+  notify "Stopping... transcribing..."
+  record_stop
+
+  RUN_ACTION="$ACTION"
+  if [[ -f "$ACTION_FILE" ]]; then
+    RUN_ACTION="$(cat "$ACTION_FILE" 2>/dev/null || printf "%s" "$ACTION")"
+  fi
+  rm -f "$ACTION_FILE"
+  RUN_ACTION="$(normalize_action "$RUN_ACTION" 2>/dev/null || printf "%s" "$ACTION_DEFAULT")"
+
+  WHISPER_TASK="transcribe"
+  case "$RUN_ACTION" in
+    dictate)
+      ;;
+    pt-to-en)
+      LANGUAGE="pt"
+      WHISPER_TASK="translate"
+      ;;
+    en-to-pt)
+      LANGUAGE="en"
+      ;;
+  esac
+
+  MODEL="$(select_model_for_action "$RUN_ACTION" "$MODEL")"
+  export WAV_FILE MODEL LANGUAGE WHISPER_TASK
+
+  text="$(perform_transcription)"
+
+  if [[ "$RUN_ACTION" == "en-to-pt" ]]; then
+    text="$(translate_en_to_pt "$text")"
+  fi
 
   copy_to_clipboard "$text"
-  notify "Copied ✅  (Ctrl+V to paste)"
+  notify "Copied (Ctrl+V to paste)"
   echo "$text"
 else
-  record_start
+  record_start "$ACTION"
 fi
