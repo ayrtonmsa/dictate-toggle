@@ -61,8 +61,23 @@ My opinion:
 - `tiny` is the fast model for Portuguese
 - `small` is the best model for Portuguese
 
+## Dictate Toggle Translate
+
+If you want to use translation (`pt <-> en`):
+
+1) Checkout the branch:
+- `git checkout feature/translate`
+
+2) Install:
+- `./install.sh`
+
+3) Read the translation guide:
+- Open the README from `feature/translate` for translation setup, shortcuts, and tips.
+
 Contact:
 - linkedin: https://www.linkedin.com/in/ayrton-maradona/
 
 Buy me a coffee as BR?
 - pix: d49540f7-78f1-4897-ab78-5c502860ab9d
+
+
